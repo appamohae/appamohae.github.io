@@ -1,0 +1,129 @@
+/* 🧰 아빠 도구함 공용 엔진 — 모든 앱 페이지가 먼저 불러온다.
+   - 내 기록 창고 주소(각자 시트 사본의 …/exec)는 ?api= 로 받아 이 기기에 저장(dosa_api). 링크마다 ?api= 를 이어 붙인다
+     (iOS 홈 화면 앱은 저장소가 따로라 주소에 남겨 둔다).
+   - 앱의 「서버 함수」(Apps Script 문법 그대로)를 이 페이지 안에서 돌린다. 저장은 창고의 kv_load/kv_save,
+     외부 주소는 fetch_text 로 대신 불러온다 → 창고 코드는 앱이 늘어도 안 바뀐다.
+   페이지는 window.DOSA_APP = '앱이름' 을 정하고, 서버 함수 이름은 그 앱의 접두어로 시작해야 부를 수 있다(DOSA_FNS). */
+(function(){
+  'use strict';
+  /* 기본 = 이 기기 안(localStorage 'dosa:<앱>')에 저장. 서버도 설치도 없다.
+     선택 = 가족 동기화: 시트 사본 주소(?api=)가 있으면 그 창고에 저장한다. 저장된 주소와 다르면 묻고 바꾼다(남의 링크로 몰래 바뀌지 않게). */
+  var KEY = 'dosa_api', RE = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
+  var q = new URLSearchParams(location.search).get('api'), saved = '';
+  try { saved = localStorage.getItem(KEY) || ''; } catch (e) {}
+  if (!(q && RE.test(q))) q = '';
+  else if (q !== saved) {
+    if (confirm(saved ? '기록을 저장할 곳(가족 동기화 주소)을 이 링크의 주소로 바꿀까요?' : '이 링크의 가족 동기화 주소에 기록을 저장할까요?')) { try { localStorage.setItem(KEY, q); } catch (e) {} }
+    else q = '';
+  }
+  function api(){ if (q) return q; try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+
+  function localLoad(app){ try { return JSON.parse(localStorage.getItem('dosa:' + app) || '{}'); } catch (e) { return {}; } }
+  function localSave(app, d){
+    var m = localLoad(app);
+    for (var k in d) { if (d[k] === null) delete m[k]; else m[k] = d[k]; }
+    try { localStorage.setItem('dosa:' + app, JSON.stringify(m)); } catch (e) { throw new Error('폰 저장 공간이 부족해요'); }
+  }
+  // 동기화가 없으면 외부 주소는 브라우저가 직접(유튜브 oEmbed 는 CORS 가 없어 noembed 로 바꿔 부른다)
+  function directFetch(url, o){
+    if (/^https:\/\/www\.youtube\.com\/oembed/.test(url)) url = 'https://noembed.com/embed?url=' + encodeURIComponent(decodeURIComponent(url.split('url=')[1] || ''));
+    return fetch(url, { method: (o.method || 'get').toUpperCase(), body: o.payload, headers: o.contentType ? { 'Content-Type': o.contentType } : {}, credentials: 'omit', referrerPolicy: 'no-referrer' })
+      .then(function(r){ return r.text().then(function(t){ return { code: r.status, text: t }; }); });
+  }
+
+  function rpc(fn, args, tries){
+    tries = tries || 0;
+    return fetch(api(), { method: 'POST', redirect: 'follow', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: fn, args: args || [] }) })
+      .then(function(r){ if (!r.ok) throw new Error('서버 응답 ' + r.status); return r.json(); })
+      .catch(function(e){
+        if (fn !== 'kv_save' && tries < 2) return new Promise(function(res){ setTimeout(res, 1200 * (tries + 1)); }).then(function(){ return rpc(fn, args, tries + 1); });
+        throw e;
+      }).then(function(j){ if (!j.ok) throw new Error(j.err || '오류'); return j.v; });
+  }
+
+  /* ── Apps Script 흉내 ── */
+  var P = null, dirty = {}, fetched = {}, need = null;   // need: 앱 코드의 try/catch 가 삼켜도 알 수 있게 따로 적어 둔다
+  function Need(key, url, o){ this.key = key; this.url = url; this.o = o; }
+  window.PropertiesService = { getScriptProperties: function(){ return {
+    getProperty: function(k){ return Object.prototype.hasOwnProperty.call(P, k) ? P[k] : null; },
+    getProperties: function(){ return Object.assign({}, P); },
+    setProperty: function(k, v){ P[k] = String(v); dirty[k] = P[k]; return this; },
+    setProperties: function(o){ for (var k in o) { P[k] = String(o[k]); dirty[k] = P[k]; } return this; },
+    deleteProperty: function(k){ delete P[k]; dirty[k] = null; return this; }
+  }; } };
+  window.Utilities = { formatDate: function(d, tz, f){
+    var p = {}; new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+      .formatToParts(d).forEach(function(x){ p[x.type] = x.value; });
+    return f.replace('yyyy', p.year).replace('MM', p.month).replace('dd', p.day).replace('HH', p.hour).replace('mm', p.minute).replace('ss', p.second);
+  } };
+  window.UrlFetchApp = { fetch: function(url, o){
+    o = o || {};
+    var key = url + '|' + (o.payload || '');
+    if (!fetched[key]) { need = need || new Need(key, url, { method: o.method, payload: o.payload, contentType: o.contentType, headers: o.headers }); throw need; }
+    var r = fetched[key];
+    return { getResponseCode: function(){ return r.code; }, getContentText: function(){ return r.text; } };
+  } };
+  window.LockService = { getScriptLock: function(){ return { waitLock: function(){}, tryLock: function(){ return true; }, releaseLock: function(){} }; } };
+
+  var queue = Promise.resolve();
+  function runLocal(fn, args){
+    var app = window.DOSA_APP, pre = (window.DOSA_FNS || app + '_');
+    if (typeof window[fn] !== 'function' || fn.indexOf(pre) !== 0 || /_$/.test(fn)) return Promise.reject(new Error('없는 기능: ' + fn));
+    var load = P ? Promise.resolve() : api() ? rpc('kv_load', [app]).then(function(m){ P = m || {}; }) : Promise.resolve().then(function(){ P = localLoad(app); });
+    return load.then(function attempt(n){
+      n = n || 0;
+      var snap = Object.assign({}, P), snapD = Object.assign({}, dirty), v, err = null;
+      need = null;
+      try { v = window[fn].apply(null, args); } catch (e) { err = e; }
+      if (need && n < 9) {
+        var e = need; need = null;
+        P = snap; dirty = snapD;              // 외부 주소가 필요하면 불러온 뒤 처음부터 다시 돌린다
+        return (api() ? rpc('fetch_text', [e.url, e.o]) : directFetch(e.url, e.o)).then(function(r){ fetched[e.key] = r; }, function(){ fetched[e.key] = { code: 599, text: '' }; })
+          .then(function(){ return attempt(n + 1); });
+      }
+      if (err) throw err;
+      var d = dirty; dirty = {};
+      if (!Object.keys(d).length) return v;
+      if (!api()) { localSave(app, d); return v; }
+      return rpc('kv_save', [app, d]).then(function(){ return v; }, function(err){ Object.assign(dirty, d); throw err; });
+    });
+  }
+
+  function mk(ok, fail){
+    var base = { withSuccessHandler: function(f){ return mk(f, fail); }, withFailureHandler: function(f){ return mk(ok, f); } };
+    return new Proxy(base, { get: function(t, name){
+      if (name in t) return t[name];
+      if (typeof name !== 'string') return undefined;
+      return function(){
+        var args = Array.prototype.slice.call(arguments);
+        queue = queue.then(function(){ return runLocal(name, args); })      // 저장 순서가 꼬이지 않게 한 줄로
+          .then(function(v){ if (ok) ok(v); }, function(e){ if (fail) fail(e); else alert(e.message); });
+      };
+    }});
+  }
+  window.google = { script: { run: mk(null, null) } };
+  /* 기록 백업: 이 기기의 모든 도구 기록을 파일 하나로 내보내고 불러온다(폰 바꿀 때) */
+  function backup(){
+    var out = { dosa: 1, at: new Date().toISOString(), apps: {} };
+    try { Object.keys(localStorage).forEach(function(k){ if (k.indexOf('dosa:') === 0) out.apps[k.slice(5)] = JSON.parse(localStorage.getItem(k)); }); } catch (e) {}
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' }));
+    a.download = '아빠도구함-기록-' + out.at.slice(0, 10) + '.json'; document.body.appendChild(a); a.click(); a.remove();
+  }
+  function restore(file, done){
+    var r = new FileReader();
+    r.onload = function(){
+      try {
+        var j = JSON.parse(r.result);
+        if (!j || j.dosa !== 1 || typeof j.apps !== 'object') throw new Error('도구함 기록 파일이 아니에요');
+        if (!confirm('지금 이 기기의 기록을 파일 내용으로 바꿀까요?')) return;
+        Object.keys(j.apps).forEach(function(app){ if (/^[\w-]{1,30}$/.test(app)) localStorage.setItem('dosa:' + app, JSON.stringify(j.apps[app])); });
+        P = null; if (done) done();
+      } catch (e) { alert(e.message); }
+    };
+    r.readAsText(file);
+  }
+  window.dosa = { api: api, rpc: rpc, backup: backup, restore: restore, link: function(path){ return path + (api() ? '?api=' + encodeURIComponent(api()) : ''); } };
+})();

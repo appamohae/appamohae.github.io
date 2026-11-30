@@ -1,0 +1,31 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="도구함">
+<meta name="theme-color" content="#ffffff">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>아빠 도구함</title>
+<script src="dosa.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f9;color:#1f2733;font-family:system-ui,"Malgun Gothic",sans-serif;padding:env(safe-area-inset-top) 16px 40px}
+h1{font-size:22px;margin:22px 4px 6px}p.sub{color:#6b7484;font-size:14px;margin:0 4px 18px}
+.app{display:flex;gap:14px;align-items:center;background:#fff;border:1px solid #e5e8ee;border-radius:16px;padding:14px;margin-bottom:12px;text-decoration:none;color:inherit;cursor:pointer}
+.app img{width:58px;height:58px;border-radius:14px}.app b{display:block;font-size:17px}.app span{font-size:13px;color:#6b7484}
+.foot{color:#8a93a3;font-size:12px;text-align:center;margin-top:22px;line-height:1.6}.foot a{color:#6b7484}
+.tip{background:#fff7ed;border:1px solid #fed7aa;border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.6;margin-top:18px}.tip small{color:#9a6b3f}
+.bk{display:flex;gap:8px;justify-content:center;margin-top:16px}.bk button,.bk label{border:1px solid #d6dae2;background:#fff;border-radius:10px;padding:9px 14px;font-size:13px;color:#1f2733;cursor:pointer}
+</style></head><body>
+<h1>🧰 아빠 도구함</h1><p class="sub">새 도구가 나오면 여기에 생겨요. 다시 설치할 필요 없어요.</p>
+<a class="app" data-p="shadow/"><img src="shadow/icon-180.png" alt=""><div><b>따라 말하기</b><span>유튜브 영어 동요를 문장마다 끊어 듣고 따라 말하기·녹음</span></div></a>
+<div class="tip" id="tip">📱 이 화면을 <b>홈 화면에 추가</b>하면 앱처럼 쓸 수 있어요.<br><small>아이폰: Safari 공유 □↑ → 홈 화면에 추가 · 안드로이드: 크롬 ⋮ → 홈 화면에 추가</small></div>
+<div class="bk"><button onclick="dosa.backup()">⬇ 기록 백업</button><label>⬆ 기록 불러오기<input type="file" accept=".json,application/json" hidden onchange="this.files[0]&&dosa.restore(this.files[0],function(){alert('불러왔어요')})"></label></div>
+<div class="foot">기록은 이 기기 안에만 저장돼요. 폰을 바꿀 땐 백업 파일로 옮기세요.<br>만든 사람 · <a href="https://blog.naver.com/amateurism-">네이버 블로그 「아빠 도구함」</a></div>
+<script>
+if(matchMedia('(display-mode: standalone)').matches||navigator.standalone) document.getElementById('tip').style.display='none';
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function(){});
+document.querySelectorAll('.app').forEach(function(a){ a.href=dosa.link(a.dataset.p); });
+</script></body></html>
