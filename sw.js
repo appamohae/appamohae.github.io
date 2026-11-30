@@ -1,4 +1,4 @@
-const C = 'dosa-v' + 1796014359;
+const C = 'dosa-v' + 1796020355;
 self.addEventListener('install', e => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
