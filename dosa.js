@@ -9,13 +9,8 @@
   /* 기본 = 이 기기 안(localStorage 'dosa:<앱>')에 저장. 서버도 설치도 없다.
      선택 = 가족 동기화: 시트 사본 주소(?api=)가 있으면 그 창고에 저장한다. 저장된 주소와 다르면 묻고 바꾼다(남의 링크로 몰래 바뀌지 않게). */
   var KEY = 'dosa_api', RE = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
-  var q = new URLSearchParams(location.search).get('api'), saved = '';
-  try { saved = localStorage.getItem(KEY) || ''; } catch (e) {}
-  if (!(q && RE.test(q))) q = '';
-  else if (q !== saved) {
-    if (confirm(saved ? '기록을 저장할 곳(가족 동기화 주소)을 이 링크의 주소로 바꿀까요?' : '이 링크의 가족 동기화 주소에 기록을 저장할까요?')) { try { localStorage.setItem(KEY, q); } catch (e) {} }
-    else q = '';
-  }
+  // 동기화 주소는 링크(?api=)로 받지 않는다(남의 링크로 저장 위치가 바뀌는 걸 막음). 나중에 동기화를 열 때 설정 화면에서 붙여넣게 할 것
+  var q = '';
   function api(){ if (q) return q; try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 
@@ -112,12 +107,26 @@
     a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' }));
     a.download = '아빠도구함-기록-' + out.at.slice(0, 10) + '.json'; document.body.appendChild(a); a.click(); a.remove();
   }
+  // 불러올 파일 검사: 화면에 그려질 값에 태그(<>)가 있거나 id·yt 가 단순한 글자가 아니면 거부(조작된 파일로 코드가 실행되지 않게)
+  function safe(v, key, depth){
+    depth = depth || 0;
+    if (depth > 12) return false;
+    if (typeof v === 'string') {
+      if (/[<>]/.test(v)) return false;
+      if ((key === 'id' || key === 'yt') && !/^[\w-]{1,40}$/.test(v)) return false;
+      if (/^[\[{]/.test(v)) { try { return safe(JSON.parse(v), key, depth + 1); } catch (e) {} }
+      return true;
+    }
+    if (v && typeof v === 'object') return Object.keys(v).every(function(k){ return /^[\w.-]{1,60}$/.test(k) && safe(v[k], k, depth + 1); });
+    return v === null || typeof v === 'number' || typeof v === 'boolean';
+  }
   function restore(file, done){
     var r = new FileReader();
     r.onload = function(){
       try {
         var j = JSON.parse(r.result);
         if (!j || j.dosa !== 1 || typeof j.apps !== 'object') throw new Error('도구함 기록 파일이 아니에요');
+        if (!safe(j.apps)) throw new Error('기록 파일 내용이 이상해서 불러오지 않았어요');
         if (!confirm('지금 이 기기의 기록을 파일 내용으로 바꿀까요?')) return;
         Object.keys(j.apps).forEach(function(app){ if (/^[\w-]{1,30}$/.test(app)) localStorage.setItem('dosa:' + app, JSON.stringify(j.apps[app])); });
         P = null; if (done) done();
