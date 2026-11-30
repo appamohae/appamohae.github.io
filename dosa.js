@@ -134,5 +134,28 @@
     };
     r.readAsText(file);
   }
+  /* 카톡 등 앱 안 브라우저에선 유튜브(오류 153)·녹음이 막힌다 → 기본 브라우저로 넘긴다(카톡은 자동, 나머지는 버튼) */
+  (function(){
+    var ua = navigator.userAgent;
+    if (!/KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|Line\/|BAND\/|everytimeApp|DaumApps/i.test(ua)) return;
+    var url = location.href, kakao = /KAKAOTALK/i.test(ua), line = /Line\//i.test(ua), and = /Android/i.test(ua);
+    var can = kakao || line || and;
+    function go(){
+      if (kakao) location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(url);
+      else if (line) location.href = url + (url.indexOf('?') < 0 ? '?' : '&') + 'openExternalBrowser=1';
+      else location.href = 'intent://' + url.replace(/^https?:\/\//, '') + '#Intent;scheme=https;package=com.android.chrome;end';
+    }
+    if (kakao) setTimeout(go, 300);
+    function bar(){
+      var d = document.createElement('div');
+      d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99999;background:#1f2733;color:#fff;padding:12px 16px calc(env(safe-area-inset-bottom,0px) + 12px);font:15px/1.45 sans-serif;text-align:center;box-shadow:0 -2px 10px rgba(0,0,0,.25)';
+      d.innerHTML = '앱 안 브라우저에서는 영상·녹음이 안 돼요<br>' + (can
+        ? '<button style="margin-top:8px;padding:10px 18px;border:0;border-radius:10px;background:#facc15;color:#1f2733;font-weight:700;font-size:16px">' + (and ? '크롬으로' : 'Safari로') + ' 열기</button>'
+        : '<b>오른쪽 위(아래) ⋯ 메뉴 → 「다른 브라우저로 열기」</b>');
+      var b = d.querySelector('button'); if (b) b.onclick = go;
+      document.body.appendChild(d);
+    }
+    if (document.body) bar(); else document.addEventListener('DOMContentLoaded', bar);
+  })();
   window.dosa = { api: api, rpc: rpc, backup: backup, restore: restore, link: function(path){ return path + (api() ? '?api=' + encodeURIComponent(api()) : ''); } };
 })();
